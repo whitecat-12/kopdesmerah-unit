@@ -159,16 +159,6 @@ button{background:none;border:none;cursor:pointer;color:inherit;}
 .stat-card h4{font-size:11.5px;color:var(--text-soft);font-weight:600;letter-spacing:.2px;}
 .stat-card p{font-size:19px;font-weight:800;color:var(--text);letter-spacing:-.4px;margin-top:2px;word-break:break-word;}
 .panel{background:#fff;border-radius:var(--r-lg);padding:18px;box-shadow:var(--sh-sm);border:1.5px solid var(--border-soft);}
-.traffic-panel{background:linear-gradient(135deg,#F5F3FF 0%,#EDE9FE 100%);border:1.5px solid #DDD6FE;border-radius:var(--r-lg);padding:18px;margin-bottom:20px;position:relative;overflow:hidden}
-.traffic-panel::before{content:'';position:absolute;top:-40%;right:-15%;width:220px;height:220px;background:radial-gradient(circle,rgba(139,92,246,.12),transparent 70%);border-radius:50%;pointer-events:none}
-.traffic-head{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:800;color:#6D28D9;margin-bottom:14px;position:relative;z-index:1;letter-spacing:-.2px}
-.traffic-head i{width:32px;height:32px;border-radius:10px;background:linear-gradient(135deg,#8B5CF6,#6D28D9);color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0;box-shadow:0 4px 10px rgba(109,40,217,.3)}
-.traffic-panel .stat-grid{margin-bottom:0}
-.traffic-panel .stat-card{border-color:#DDD6FE;background:rgba(255,255,255,.85);backdrop-filter:blur(6px);position:relative;z-index:1}
-.traffic-panel .stat-card:hover{border-color:#8B5CF6;box-shadow:0 6px 18px rgba(139,92,246,.15)}
-.traffic-refresh{position:absolute;top:16px;right:16px;width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.9);border:1.5px solid #DDD6FE;color:#6D28D9;cursor:pointer;font-size:12px;display:flex;align-items:center;justify-content:center;transition:.2s;z-index:2}
-.traffic-refresh:hover{background:#6D28D9;color:#fff;border-color:#6D28D9}
-.traffic-refresh.spinning i{animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 
 /* ADM CARDS */
@@ -555,9 +545,6 @@ button{background:none;border:none;cursor:pointer;color:inherit;}
 
   #adminProductList{ grid-template-columns:1fr; gap:10px; }
 
-  .traffic-panel{ padding:14px; }
-  .traffic-head{ font-size:12.5px; padding-right:36px; }
-  .traffic-refresh{ top:12px; right:12px; }
 
   .adm-card{ padding:13px; }
   .adm-card-actions{ gap:6px; }
@@ -1003,17 +990,6 @@ button{background:none;border:none;cursor:pointer;color:inherit;}
             <div class="stat-card"><div class="stat-icon" style="background:#D1FAE5;color:#047857"><i class="fas fa-wallet"></i></div><div><h4>Pendapatan</h4><p id="statPendapatan" style="font-size:15px">Rp 0</p></div></div>
             <div class="stat-card"><div class="stat-icon" style="background:#FEE2E2;color:#DC2626"><i class="fas fa-triangle-exclamation"></i></div><div><h4>Stok Menipis</h4><p id="statStok">0</p></div></div>
           </div>
-          <div class="traffic-panel">
-            <button class="traffic-refresh" id="btnRefreshTraffic" title="Refresh"><i class="fas fa-rotate"></i></button>
-            <div class="traffic-head"><i class="fas fa-chart-line"></i> Statistik Kunjungan Aplikasi</div>
-            <div class="stat-grid">
-              <div class="stat-card"><div class="stat-icon" style="background:#EDE9FE;color:#7C3AED"><i class="fas fa-eye"></i></div><div><h4>Total Kunjungan</h4><p id="statTotalVisits">0</p></div></div>
-              <div class="stat-card"><div class="stat-icon" style="background:#DBEAFE;color:#2563EB"><i class="fas fa-calendar-day"></i></div><div><h4>Hari Ini</h4><p id="statTodayVisits">0</p></div></div>
-              <div class="stat-card"><div class="stat-icon" style="background:#D1FAE5;color:#047857"><i class="fas fa-user-check"></i></div><div><h4>Pengguna Unik</h4><p id="statUniqueUsers">0</p></div></div>
-              <div class="stat-card"><div class="stat-icon" style="background:#FEF3C7;color:#B45309"><i class="fas fa-chart-simple"></i></div><div><h4>7 Hari Terakhir</h4><p id="statWeekVisits">0</p></div></div>
-            </div>
-            <div id="trafficChart" style="margin-top:12px"></div>
-          </div>
           <div class="panel">
             <div style="padding:0 0 14px;border-bottom:1.5px solid var(--border-soft);margin-bottom:4px"><h3 style="font-size:15px;font-weight:800">Pesanan Terbaru</h3></div>
             <div id="dashOrders"></div>
@@ -1348,8 +1324,6 @@ let adminCustomerSearch = "";
 let promoCards = [];
 let adminOrderIds = new Set();
 let adminOrdersReady = false;
-let trafficStats = { totalVisits: 0, dailyVisits: {}, lastVisitAt: null };
-let trafficUniqueCount = 0;
 
 let paymentSettings = {
   qrisImageUrl: "", qrisNmid: "",
@@ -2309,10 +2283,8 @@ function initAdmin() {
   listenPaymentSettings();
   listenOngkirSettings();
   listenPromoCards();
-  listenTraffic();
   listenRevenueReset();
   switchAdminView("dashboard");
-  setTimeout(() => renderTrafficStats(), 300);
 }
 
 let adminEventsAttached = false;
@@ -2413,22 +2385,6 @@ function attachAdminEvents() {
     const sel = e.target.closest("[data-user-role]");
     if (!sel) return;
     changeUserRole(sel.dataset.userRole, sel.value, sel.dataset.userName);
-  });
-  document.getElementById("btnRefreshTraffic")?.addEventListener("click", async (e) => {
-    const btn = e.currentTarget;
-    btn.classList.add("spinning");
-    try {
-      const snap = await getDoc(doc(db, "analytics", "traffic"));
-      if (snap.exists()) {
-        const d = snap.data();
-        trafficStats = { totalVisits: Number(d.totalVisits) || 0, dailyVisits: d.dailyVisits || {}, lastVisitAt: d.lastVisitAt || null };
-      }
-      const snapUsers = await getDocs(collection(db, "analytics_users"));
-      trafficUniqueCount = snapUsers.size;
-      renderTrafficStats();
-      toast("Statistik diperbarui ✓", "ok");
-    } catch (err) { toast("Gagal refresh: " + err.message, "err"); }
-    finally { setTimeout(() => btn.classList.remove("spinning"), 400); }
   });
 }
 
@@ -2786,62 +2742,6 @@ function renderStats() {
   const groups = groupOrdersByDay(allOrders, 5, 5);
   if (!groups.length) { $("#dashOrders").innerHTML = `<div class="empty-state" style="padding:26px 10px"><i class="fas fa-receipt"></i>Belum ada pesanan</div>`; return; }
   $("#dashOrders").innerHTML = groups.map(g => `<div class="dash-day-group"><div class="dash-day-head"><span><i class="fas fa-calendar-day"></i> ${esc(formatDayLabel(g.date))}</span><span class="dash-day-meta">${g.totalCount} pesanan · ${rupiah(g.totalSum)}</span></div>${g.orders.map(o => `<div class="dash-order"><div class="dash-order-left"><strong>${esc(o.nama || o.namaPembeli || "-")}</strong><span>${timeAgo(o.createdAt)}</span></div><div class="dash-order-right"><span class="dash-total">${rupiah(o.total)}</span><span class="badge ${o.status}">${o.status}</span></div></div>`).join("")}${g.remaining > 0 ? `<div class="dash-day-more">+${g.remaining} pesanan lainnya</div>` : ""}</div>`).join("");
-}
-
-/* ================= TRAFFIC ================= */
-function listenTraffic() {
-  if (unsubTraffic) return;
-  unsubTraffic = onSnapshot(doc(db, "analytics", "traffic"), snap => {
-    if (snap.exists()) {
-      const d = snap.data();
-      trafficStats = { totalVisits: Number(d.totalVisits) || 0, dailyVisits: d.dailyVisits || {}, lastVisitAt: d.lastVisitAt || null };
-    } else { trafficStats = { totalVisits: 0, dailyVisits: {}, lastVisitAt: null }; }
-    renderTrafficStats();
-  }, err => { console.warn("traffic listener error:", err); renderTrafficStats(); });
-  unsubAnalyticsUsers = onSnapshot(collection(db, "analytics_users"), snap => {
-    trafficUniqueCount = snap.size;
-    renderTrafficStats();
-  }, err => console.warn("analytics users listener error:", err));
-}
-function renderTrafficStats() {
-  const elTotal = document.getElementById("statTotalVisits");
-  if (!elTotal) return;
-  const today = new Date().toISOString().slice(0, 10);
-  const todayVisits = Number(trafficStats.dailyVisits?.[today]) || 0;
-  let weekVisits = 0;
-  const todayDate = new Date();
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(todayDate);
-    d.setDate(d.getDate() - i);
-    const k = d.toISOString().slice(0, 10);
-    weekVisits += Number(trafficStats.dailyVisits?.[k]) || 0;
-  }
-  elTotal.textContent = (trafficStats.totalVisits || 0).toLocaleString("id-ID");
-  document.getElementById("statTodayVisits").textContent = todayVisits.toLocaleString("id-ID");
-  document.getElementById("statUniqueUsers").textContent = (trafficUniqueCount || 0).toLocaleString("id-ID");
-  document.getElementById("statWeekVisits").textContent = weekVisits.toLocaleString("id-ID");
-  const chartEl = document.getElementById("trafficChart");
-  if (chartEl) {
-    const days = [];
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(todayDate);
-      d.setDate(d.getDate() - i);
-      const k = d.toISOString().slice(0, 10);
-      days.push({ key: k, label: d.toLocaleDateString("id-ID", { weekday: "short" }), count: Number(trafficStats.dailyVisits?.[k]) || 0 });
-    }
-    const maxCount = Math.max(1, ...days.map(d => d.count));
-    chartEl.innerHTML = `
-      <div style="background:rgba(255,255,255,.85);border:1.5px solid #DDD6FE;border-radius:12px;padding:14px 16px;backdrop-filter:blur(6px);position:relative;z-index:1">
-        <div style="font-size:10.5px;font-weight:800;color:#6D28D9;text-transform:uppercase;letter-spacing:.5px;margin-bottom:12px;display:flex;align-items:center;gap:6px"><i class="fas fa-calendar-week"></i> Aktivitas 7 Hari Terakhir</div>
-        <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:8px;height:80px">
-          ${days.map(d => {
-            const h = Math.max(4, Math.round((d.count / maxCount) * 70));
-            const isToday = d.key === today;
-            return `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0"><span style="font-size:10px;font-weight:800;color:${isToday ? '#6D28D9' : '#71717A'};line-height:1">${d.count}</span><div style="width:100%;max-width:30px;height:${h}px;background:${isToday ? 'linear-gradient(180deg,#8B5CF6,#6D28D9)' : 'linear-gradient(180deg,#C4B5FD,#A78BFA)'};border-radius:5px 5px 2px 2px;box-shadow:0 2px 6px rgba(139,92,246,${isToday ? '.4' : '.2'})"></div><span style="font-size:9px;font-weight:700;color:${isToday ? '#6D28D9' : '#A1A1AA'};text-transform:uppercase;line-height:1">${d.label}</span></div>`;
-          }).join("")}
-        </div>
-      </div>`;
-  }
 }
 
 /* ================= PAYMENT SETTINGS ================= */

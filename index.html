@@ -1027,7 +1027,8 @@ button{background:none;border:none;cursor:pointer;color:inherit;}
       </div>
     </div>
     <div class="form-row"><label>Nama Produk</label><div class="input-group"><i class="fas fa-box"></i><input type="text" id="pNama" placeholder="Contoh: Beras 5kg"></div></div>
-    <div class="form-row"><label>Kategori</label><div class="input-group"><i class="fas fa-tags"></i><select id="pKategori"><option>Sembako</option><option>Minuman</option><option>Makanan</option><option>Kebersihan</option><option>Alat Tulis</option><option value="UMKM">🏪 UMKM (Produk Lokal Desa)</option><option>Lainnya</option></select></div></div>
+    <div class="form-row"><label>Kategori</label><div class="input-group"><i class="fas fa-tags"></i><select id="pKategori"></select></div></div>
+    <div class="form-row" id="wrapKatBaru" style="display:none"><label>Nama Kategori Baru</label><div class="input-group"><i class="fas fa-plus"></i><input type="text" id="pKategoriBaru" maxlength="30" placeholder="Contoh: Elektronik, Pakaian, Obat-obatan"></div><div class="hint-small" style="margin-top:3px">Kategori baru otomatis muncul sebagai tombol di toko setelah produk disimpan.</div></div>
     <div class="form-row umkm-row" id="wrapUmkm" style="display:none"><label><i class="fas fa-store" style="color:var(--umkm);margin-right:5px"></i>Nama UMKM / Pemilik Usaha</label><div class="input-group"><i class="fas fa-store"></i><input type="text" id="pUmkm" placeholder="Contoh: UMKM Bu Sari"></div></div>
     <div class="form-row"><label>Harga Normal (Rp)</label><div class="input-group"><i class="fas fa-money-bill-wave"></i><input type="number" id="pHarga" placeholder="65000" min="0"></div></div>
     <div class="form-row">
@@ -2225,7 +2226,7 @@ function attachAdminEvents() {
   $("#productClose").addEventListener("click", () => $("#productOverlay").classList.remove("show"));
   $("#productOverlay").addEventListener("click", e => { if (e.target === $("#productOverlay")) $("#productOverlay").classList.remove("show"); });
   $("#btnSaveProduct").addEventListener("click", saveProduct);
-  $("#pKategori").addEventListener("change", e => { const isUmkm = e.target.value === UMKM_CAT; $("#wrapUmkm").style.display = isUmkm ? "flex" : "none"; });
+  $("#pKategori").addEventListener("change", onKategoriChange);
   $("#pHarga").addEventListener("input", updateDiscountPreview);
   $("#pDiskon").addEventListener("input", updateDiscountPreview);
   $("#adminProductSearch")?.addEventListener("input", e => { adminProductSearch = e.target.value; renderAdminProducts(); });
@@ -2415,12 +2416,43 @@ function updateDiscountPreview() {
   } else preview.classList.remove('show');
 }
 
+const DEFAULT_CATS = ["Sembako","Minuman","Makanan","Kebersihan","Alat Tulis","Lainnya"];
+const NEW_CAT = "__new__";
+function fillCategoryOptions(selected) {
+  const sel = $("#pKategori");
+  const map = new Map(); // dedupe tanpa peduli huruf besar/kecil
+  const add = c => { c = (c || "").trim(); if (c && c !== UMKM_CAT && !map.has(c.toLowerCase())) map.set(c.toLowerCase(), c); };
+  DEFAULT_CATS.forEach(add);
+  allProducts.map(p => p.kategori).sort((a, b) => String(a).localeCompare(String(b))).forEach(add);
+  add(selected);
+  sel.innerHTML = [...map.values()].map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("")
+    + `<option value="${UMKM_CAT}">🏪 UMKM (Produk Lokal Desa)</option><option value="${NEW_CAT}">➕ Kategori baru...</option>`;
+  const want = selected === UMKM_CAT ? UMKM_CAT : (map.get((selected || "").toLowerCase()) || "Sembako");
+  sel.value = want;
+}
+function onKategoriChange() {
+  const v = $("#pKategori").value;
+  $("#wrapUmkm").style.display = v === UMKM_CAT ? "flex" : "none";
+  $("#wrapKatBaru").style.display = v === NEW_CAT ? "flex" : "none";
+  if (v === NEW_CAT) setTimeout(() => $("#pKategoriBaru").focus(), 50);
+}
+function resolveKategori() {
+  const v = $("#pKategori").value;
+  if (v !== NEW_CAT) return v;
+  let k = $("#pKategoriBaru").value.trim().replace(/\s+/g, " ");
+  if (!k) return "";
+  if (k.toLowerCase() === UMKM_CAT.toLowerCase()) return UMKM_CAT;
+  const exist = [...$("#pKategori").options].map(o => o.value).find(x => x.toLowerCase() === k.toLowerCase() && x !== NEW_CAT);
+  return exist || k;
+}
+
 function openProductForm(id = null) {
   const p = id ? allProducts.find(x => x.id === id) : null;
   $("#productFormTitle").innerHTML = p ? '<i class="fas fa-pen"></i> Edit Produk' : '<i class="fas fa-box"></i> Tambah Produk';
   $("#pId").value = p?.id || "";
   $("#pNama").value = p?.nama || "";
-  $("#pKategori").value = p?.kategori || "Sembako";
+  fillCategoryOptions(p?.kategori || "Sembako");
+  $("#pKategoriBaru").value = "";
   $("#pHarga").value = p?.harga ?? "";
   $("#pDiskon").value = p?.diskon ?? 0;
   $("#pStok").value = p?.stok ?? "";
@@ -2428,7 +2460,7 @@ function openProductForm(id = null) {
   $("#pUmkm").value = p?.umkm || "";
   $("#pGambarUrl").value = "";
   $("#pSubsidi").checked = !!p?.subsidi;
-  $("#wrapUmkm").style.display = ($("#pKategori").value === UMKM_CAT) ? "flex" : "none";
+  onKategoriChange();
   formImages = getProductImages(p).filter(u => u && u !== PLACEHOLDER);
   if (p && !formImages.length && p.gambar) formImages = [p.gambar];
   renderFormImages();
@@ -2445,12 +2477,15 @@ function openProductForm(id = null) {
 
 async function saveProduct() {
   const id = $("#pId").value, nama = $("#pNama").value.trim();
-  const kategori = $("#pKategori").value;
+  const kategori = resolveKategori();
   const harga = Number($("#pHarga").value), diskon = Number($("#pDiskon").value) || 0;
   const stok = Number($("#pStok").value);
   const umkm = $("#pUmkm").value.trim();
   const subsidi = !!$("#pSubsidi").checked;
   if (!nama) return toast("Nama produk wajib diisi", "err");
+  if (!kategori) return toast("Isi nama kategori baru", "err");
+  if (kategori.length > 30) return toast("Nama kategori maksimal 30 karakter", "err");
+  if (kategori.toLowerCase() === "semua produk") return toast("Nama kategori tidak boleh 'Semua Produk'", "err");
   if (isNaN(harga) || harga < 0) return toast("Harga tidak valid", "err");
   if (diskon < 0 || diskon > 100) return toast("Diskon harus 0-100%", "err");
   if (isNaN(stok) || stok < 0) return toast("Stok tidak valid", "err");

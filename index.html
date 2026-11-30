@@ -9,7 +9,6 @@
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://upload-widget.cloudinary.com/global/all.js" type="text/javascript"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.1/jspdf.plugin.autotable.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -1158,9 +1157,8 @@ const firebaseConfig = {
   messagingSenderId: "731967951426",
   appId: "1:731967951426:web:a2aa11c155f149b8e3d3db"
 };
-const CLOUDINARY_CLOUD_NAME = "v30lhp3p";
-const CLOUDINARY_UPLOAD_PRESET = "koperasi_preset";
-const CLOUDINARY_FOLDER = "produk-koperasi";
+// Ganti dengan URL Worker kamu setelah deploy
+const UPLOAD_WORKER_URL = "https://toko-img.astrob379.workers.dev";
 const ADMIN_CODE = "KOPERASI2026";
 const KURIR_CODE = "KURIR2026";
 const PLACEHOLDER = "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=400&q=80";
@@ -1740,29 +1738,52 @@ async function savePickerLocation() {
   finally { btn.disabled = false; btn.innerHTML = '<i class="fas fa-floppy-disk"></i> Simpan Posisi'; }
 }
 
-/* ================= CLOUDINARY ================= */
-let cloudinaryWidget = null;
-let uploadSuccessCallback = null;
-function initCloudinaryWidget() {
-  if (typeof cloudinary === "undefined") return;
-  cloudinaryWidget = cloudinary.createUploadWidget({
-    cloudName: CLOUDINARY_CLOUD_NAME, uploadPreset: CLOUDINARY_UPLOAD_PRESET, folder: CLOUDINARY_FOLDER,
-    sources: ["local", "camera", "url"], multiple: false, maxFileSize: 5000000,
-    clientAllowedFormats: ["jpg","jpeg","png","webp","gif"], cropping: false, language: "id"
-  }, (error, result) => {
-    if (error) { toast("Upload gagal: " + (error.message || "coba lagi"), "err"); return; }
-    if (result.event === "success") {
-      const url = result.info.secure_url;
-      if (uploadSuccessCallback) { const cb = uploadSuccessCallback; uploadSuccessCallback = null; cb(url); }
-      else { addFormImage(url); toast("Foto berhasil diupload ✓", "ok"); }
-    }
-  });
+/* ================= UPLOAD GAMBAR (Telegram via Cloudflare Worker) ================= */
+async function compressImage(file, maxSide = 1600, quality = 0.85) {
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    // PNG (mis. QRIS) tetap PNG agar tajam
+    const type = file.type === "image/png" ? "image/png" : "image/jpeg";
+    const blob = await new Promise(r => c.toBlob(r, type, quality));
+    return blob ? new File([blob], type === "image/png" ? "foto.png" : "foto.jpg", { type }) : file;
+  } catch (e) { return file; }
 }
-function openCloudinaryWidget(cb) {
-  if (!cloudinaryWidget) initCloudinaryWidget();
-  if (!cloudinaryWidget) { toast("Cloudinary belum siap.", "err"); return; }
-  uploadSuccessCallback = cb || null;
-  cloudinaryWidget.open();
+async function uploadImageToWorker(file) {
+  const fd = new FormData();
+  fd.append("file", file, file.name);
+  const user = auth.currentUser;
+  if (!user) throw new Error("Silakan login terlebih dahulu");
+  const idToken = await user.getIdToken();
+  const res = await fetch(UPLOAD_WORKER_URL + "/upload/admin", { method: "POST", headers: { Authorization: "Bearer " + idToken }, body: fd });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.url) throw new Error(data.error || "Upload gagal");
+  return data.url;
+}
+function openImageUpload(cb) {
+  let inp = document.getElementById("_imgPicker");
+  if (!inp) {
+    inp = document.createElement("input");
+    inp.type = "file"; inp.accept = "image/*"; inp.id = "_imgPicker"; inp.style.display = "none";
+    document.body.appendChild(inp);
+  }
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    if (!f.type.startsWith("image/")) return toast("File harus berupa gambar", "err");
+    if (f.size > 15 * 1024 * 1024) return toast("Ukuran file terlalu besar", "err");
+    toast("Mengunggah foto...");
+    try {
+      const url = await uploadImageToWorker(await compressImage(f));
+      if (cb) cb(url);
+      else { addFormImage(url); toast("Foto berhasil diupload ✓", "ok"); }
+    } catch (e) { toast("Upload gagal: " + e.message, "err"); }
+  };
+  inp.value = "";
+  inp.click();
 }
 function renderFormImages() {
   const grid = document.getElementById('imgUploadGrid');
@@ -1774,7 +1795,7 @@ function renderFormImages() {
     </div>`).join("");
   const addBtn = `<button type="button" class="img-add-btn" id="imgAddBtn"><i class="fas fa-cloud-arrow-up"></i><span>Upload</span></button>`;
   grid.innerHTML = thumbs + addBtn;
-  grid.querySelector('#imgAddBtn').addEventListener('click', () => openCloudinaryWidget());
+  grid.querySelector('#imgAddBtn').addEventListener('click', () => openImageUpload());
   grid.querySelectorAll('[data-img-del]').forEach(btn => {
     btn.addEventListener('click', (e) => { e.stopPropagation(); const idx = Number(btn.dataset.imgDel); formImages.splice(idx, 1); renderFormImages(); });
   });
@@ -2192,7 +2213,6 @@ function initAdmin() {
   listenTraffic();
   listenRevenueReset();
   switchAdminView("dashboard");
-  initCloudinaryWidget();
   setTimeout(() => renderTrafficStats(), 300);
 }
 
@@ -2233,7 +2253,7 @@ function attachAdminEvents() {
     el.addEventListener("change", () => { const row = el.closest(".pay-toggle-row"); if (row) row.classList.toggle("off", !el.checked); });
   });
   $("#btnUploadQris")?.addEventListener("click", () => {
-    openCloudinaryWidget((url) => {
+    openImageUpload((url) => {
       currentQrisImage = url;
       const preview = document.getElementById("qrisPreviewImg");
       if (preview) { preview.src = url; preview.style.opacity = "1"; }
@@ -2883,7 +2903,7 @@ function fillPromoCardsForm() {
         <div style="display:flex;gap:9px;align-items:flex-start">
           <img class="pc-image-preview" src="${esc(c.imageUrl || PLACEHOLDER)}" onerror="this.src='${PLACEHOLDER}'" alt="Preview" style="width:56px;height:56px;border-radius:10px;object-fit:cover;border:1.5px solid var(--border);flex-shrink:0;background:#fff">
           <div style="flex:1;min-width:0">
-            <button type="button" class="btn-sm pc-upload-btn" style="width:100%;justify-content:center;padding:8px 10px;font-size:11px"><i class="fas fa-cloud-arrow-up"></i> Upload Cloudinary</button>
+            <button type="button" class="btn-sm pc-upload-btn" style="width:100%;justify-content:center;padding:8px 10px;font-size:11px"><i class="fas fa-cloud-arrow-up"></i> Upload Foto</button>
             <input type="text" class="pc-image-url" value="${esc(c.imageUrl || '')}" placeholder="Atau URL foto manual" style="width:100%;margin-top:6px;padding:7px 10px;border:1.5px solid var(--border);border-radius:8px;font-size:11px;outline:none;font-family:inherit;background:#fff;color:var(--text)">
           </div>
         </div>
@@ -2893,7 +2913,7 @@ function fillPromoCardsForm() {
   container.querySelectorAll('.pc-upload-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const editor = btn.closest('.promo-card-editor');
-      openCloudinaryWidget((url) => {
+      openImageUpload((url) => {
         editor.querySelector('.pc-image-url').value = url;
         editor.querySelector('.pc-image-preview').src = url;
         toast('Foto kartu berhasil diupload ✓', 'ok');
